@@ -6,6 +6,7 @@ import (
 	"docindex/internal/index"
 	"docindex/internal/rank"
 	"docindex/internal/store"
+	"docindex/internal/tombstone"
 )
 
 // Result is one query result row.
@@ -20,6 +21,7 @@ type Result struct {
 // retired postings and delete tombstones, then returns ranked results.
 func Search(state *store.State, term string, limit int) []Result {
 	postings := index.PostingsFor(state, term)
+	postings = tombstone.Filter(state, postings)
 	postings = filterVisible(state, postings)
 	postings = index.ActivePostings(postings)
 	scores := rank.Rank(state, term, postings)
