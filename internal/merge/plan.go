@@ -16,7 +16,7 @@ type PlanItem struct {
 func Plan(state *store.State) []PlanItem {
 	var out []PlanItem
 	for _, seg := range state.Segments() {
-		if !segment.IsSealed(seg) && !segment.IsOpen(seg) {
+		if !segment.IsSealed(seg) {
 			continue
 		}
 		out = append(out, PlanItem{
