@@ -20,18 +20,18 @@ func AdvanceCursor(state *store.State, segID string) error {
 	if !ok {
 		return segment.ErrNotSealed
 	}
-	if err := state.PutCursor(&store.RefreshCursor{
-		SegmentID: segID,
-		Committed: time.Now().UTC(),
-	}); err != nil {
-		return err
-	}
+	// Commit the segment first so its file is durable before the watermark
+	// moves. If this fails or the process crashes mid-commit, the cursor
+	// stays put and recovery re-commits the segment instead of skipping it.
 	if !segment.IsVisible(seg) {
 		if err := segment.Commit(state, seg); err != nil {
 			return err
 		}
 	}
-	return nil
+	return state.PutCursor(&store.RefreshCursor{
+		SegmentID: segID,
+		Committed: time.Now().UTC(),
+	})
 }
 
 // CatchUp advances the watermark to the newest visible sealed segment.
