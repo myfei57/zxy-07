@@ -11,8 +11,10 @@ import (
 var ErrCommitFailed = errors.New("segment commit failed")
 
 // Commit durably persists the segment file and marks the segment visible.
-// The segment file must be written successfully before Visible flips, so a
-// failed flush never exposes a half-written segment to queries.
+// The segment file is written durably before Visible flips, so a failed flush
+// never exposes a half-written segment to queries: a write failure returns early
+// with the segment still sealed-but-invisible, and only a fully landed file is
+// ever published to the query-visible registry.
 func Commit(state *store.State, seg *store.Segment) error {
 	if seg == nil {
 		return ErrCommitFailed
@@ -20,11 +22,11 @@ func Commit(state *store.State, seg *store.Segment) error {
 	if seg.State != store.SegmentSealed {
 		return ErrNotSealed
 	}
-	seg.Visible = true
 	path := filepath.Join(state.Root(), "segments", seg.File)
 	if err := store.SaveJSON(path, seg); err != nil {
 		return ErrCommitFailed
 	}
+	seg.Visible = true
 	seg.SealedAt = time.Now().UTC()
 	return state.PutSegment(seg)
 }
