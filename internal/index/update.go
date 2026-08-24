@@ -16,10 +16,13 @@ var (
 
 // Update stores a new version of a document.
 //
-// Ordering contract: the registry version is bumped durably first; only then
-// are the old postings retired and the new postings appended. If the durable
-// registry write fails the whole update aborts before any posting changes, so
-// the old version stays visible exactly once.
+// Ordering contract: the new version's postings are appended first; only after
+// that append succeeds are the old version's postings retired, and only then is
+// the registry version (and new content) durably written. The old version is
+// superseded by retire only once the new version is already in the index, so a
+// failure mid-update never leaves the document visible zero times. Retire is
+// scoped to versions below the new one, so the freshly written postings are
+// never retired together with the superseded set.
 func Update(state *store.State, id, title, body string) (*store.Document, error) {
 	d, ok := state.Document(id)
 	if !ok {
@@ -34,13 +37,23 @@ func Update(state *store.State, id, title, body string) (*store.Document, error)
 	if err != nil {
 		return nil, err
 	}
+	// Append the new version's postings before touching the old set. If this
+	// fails, the old version stays visible exactly once and nothing changed.
 	if err := Append(state, seg.ID, BuildPostings(id, next, counts)); err != nil {
 		return nil, err
 	}
+	// The new version is now in the index, so retire only the superseded
+	// postings. Version-scoped retire keeps the new version visible.
+	if err := RetireBefore(state, id, next); err != nil {
+		return nil, err
+	}
+	// Set the new content before bumping the durable version, so ApplyVersion's
+	// single durable write carries the new title/body and a restart never
+	// reads a new version number with old content.
+	d.Title = title
+	d.Body = body
 	if err := doc.ApplyVersion(state, d, next); err != nil {
 		return nil, err
 	}
-	d.Title = title
-	d.Body = body
 	return d, nil
 }
